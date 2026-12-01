@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:04.838817+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-11-28T15:45:32.867779+00:00",
+    "coverArtUpdatedAt": "2026-12-01T20:39:21.560322+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-11-28T15:45:32.857666+00:00",
+      "deployedAt": "2026-12-01T20:39:21.547749+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.53.0",
+      "engineVersion": "1.55.0",
       "deployWarning": null
     },
     "description": "Move your paddle to return a speeding ball and send it past your opponent's goal line.",
@@ -36,19 +36,19 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-11-28T15:45:33.087Z",
-  "sourceCommit": "c961b43c01f513f87a52f72769afae46ca905cba",
-  "bytesReceived": 5205309,
-  "archiveSha256": "e859e1824c6d35f2691f586ec23ee84fcec3225795a8ae16e5502c64b6479008",
+  "publishedAt": "2026-12-01T20:39:21.759Z",
+  "sourceCommit": "d86f294cd049f14d9e49f02d32311ab7a01760a0",
+  "bytesReceived": 5203909,
+  "archiveSha256": "6b2c2a5444d69c34e272bdfe86802cf0cbe4ea26bf4d67c98a8634a820ac4595",
   "indexSha256": "1bdc08043582dda1b755b359671cdfd8c1f95aed7e6adcd97125708a7490dee0",
   "result": {
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 5205309,
+    "bytesReceived": 5203909,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.53.0",
+    "engineVersion": "1.55.0",
     "deployWarning": null
   },
   "liveVerification": {
