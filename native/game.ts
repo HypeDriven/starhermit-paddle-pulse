@@ -17,6 +17,7 @@ import * as DailyJs from "../js/content/daily.js";
 import * as AchievementsJs from "../js/content/achievements.js";
 import * as ThemesJs from "../js/content/themes.js";
 import * as RngJs from "../js/rules/rng.js";
+import * as CupsJs from "../js/content/cups.js";
 
 export interface Obstacle {
   type: "bumper" | "block"; id?: string; x: number; y: number; r?: number; hw?: number; hh?: number;
@@ -25,10 +26,15 @@ export interface Obstacle {
 export interface Ruleset {
   targetScore: number; winMargin: number; ballSpeed: number; maxBallSpeed: number; speedGain: number; paddleWidth: number;
   paddleSpeed: number; ballRadius: number; arena: { w: number; h: number }; obstacles: Obstacle[]; maxTicks: number; moveLimit: number;
-  maxServeAngle: number; maxReturnAngle: number; moveLimitPlayers?: number[];
+  maxServeAngle: number; maxReturnAngle: number; curveReturns?: boolean; firstServer?: 0 | 1; moveLimitPlayers?: number[];
+  rushRate?: number; pro?: boolean; powerups?: boolean; drill?: boolean; drillAim?: number; handling?: string[];
 }
 export interface Ball { x: number; y: number; vx: number; vy: number; speed: number; lastHit: number }
-export interface Paddle { side: number; x: number; tx: number; halfW: number }
+export interface Paddle {
+  side: number; x: number; tx: number; halfW: number; hd?: string; arm?: { style: string; left: number; power: number } | null;
+  cool?: number; rec?: number; lunge?: { dir: number; left: number } | null; grow?: number; shrink?: number; frozen?: number; magnet?: number; shield?: boolean;
+}
+export interface Pickup { x: number; y: number; kind: string }
 export interface Breakdown {
   goals: number[]; targetScore: number; winMargin: number; rallies: number; longestRally: number; hits: number[]; moves: number[];
   invalidActions: number[]; fastestReturn: number; elapsedTicks: number; elapsedSeconds: number;
@@ -37,15 +43,16 @@ export interface Terminal { reason: string; winner: number; score: number[]; bre
 export interface State {
   v: number; seed: number; sessionId: string; ruleset: Ruleset; tick: number; phase: "serve" | "rally" | "point" | "over";
   ball: Ball; paddles: Paddle[]; score: number[]; server: number; rally: { hits: number; ticks: number };
+  meter?: number[]; pickup?: Pickup | null; ghost?: number; ghostBy?: number;
   stats: { hits: number[]; moves: number[]; invalid: number[]; longestRally: number; fastestSpeed: number; rallies: number };
   pointTicks: number; winner: number; terminal: Terminal | null;
 }
 /** A drained rules event (fields by type). */
 export interface RulesEvent {
   t: string; tick?: number; player?: number; x?: number; y?: number; speed?: number; offset?: number; rally?: number;
-  score?: number[]; winner?: number; reason?: string; id?: string;
+  score?: number[]; winner?: number; reason?: string; id?: string; style?: string; kind?: string; dir?: number; power?: number;
 }
-export interface Command { id?: string; player: number; type: string; x?: number }
+export interface Command { id?: string; player: number; type: string; x?: number; aim?: number; spin?: number; style?: string; hold?: number; dir?: number }
 export interface Seat { kind: "human" | "ai"; name: string; level?: number; id?: string }
 export interface Replay { v: number; commands: unknown[]; terminal: Terminal | null }
 export interface Match {
@@ -57,7 +64,7 @@ export interface Match {
   undo(): boolean;
   snapshot(): string;
 }
-export interface LessonStep { id: string; text: string; hint: string; require: { type: string; dir?: number; player?: number; minOffset?: number } }
+export interface LessonStep { id: string; text: string; hint: string; require: { type: string; dir?: number; player?: number; minOffset?: number; curved?: boolean } }
 export interface Lesson { id: string; title: string; objective: string; ruleset: Partial<Ruleset>; ai: number; aiIdle?: boolean; steps: LessonStep[] }
 export interface Level {
   id: string; version: number; index: number; chapter: string; title: string; brief: string; seed: number; theme: string;
@@ -87,12 +94,13 @@ export interface Settings {
   };
   controls: { keys: Record<string, string>; gamepad: Record<string, number> };
   tutorialDone: Record<string, boolean>;
-  solo: { difficulty: string };
+  solo: { difficulty: string; handling: string; drill: { speed: string; bumpers: number; shot: string } };
 }
 export interface BoardEntry { name: string; score: number; duration: number; rulesetVersion?: number; seed?: number; assists?: boolean }
 export interface Progress {
   v: number; journey: Record<string, { stars: number; wins: number }>; challenges: Record<string, { cleared: boolean; best: string }>;
   dailies: Record<string, { won: boolean; score: number[]; duration: number; seed: number; rulesetVersion: number }>;
+  cups: Record<string, { round: number; won: boolean }>;
   achievements: Record<string, { at: number | null; progress: number }>; streak: { current: number; best: number };
   totals: { matches: number; wins: number; angledHits: number; masteryCleared: number };
   leaderboards: { daily: Record<string, BoardEntry[]>; local: BoardEntry[] }; rating: { mu: number; rd: number; matches: number };
@@ -103,7 +111,8 @@ export interface Backend { getItem(key: string): string | null; setItem(key: str
 interface EngineApi {
   TICK_RATE: number; DT: number;
   PHASE: { SERVE: "serve"; RALLY: "rally"; POINT: "point"; OVER: "over" };
-  CMD: { MOVE: "move"; SERVE: "serve"; CONCEDE: "concede" };
+  CMD: { MOVE: "move"; SERVE: "serve"; CONCEDE: "concede"; STRIKE: "strike"; LUNGE: "lunge" };
+  METER_MAX: number; SPEED_RUSH_RULESET: Partial<Ruleset>; RUSH_TICKS: number; HANDLINGS: Record<string, { width: number; speed: number; power: number; bend: number }>;
   TERMINAL: Record<string, string>;
   DEFAULT_RULESET: Ruleset;
   paddleY(state: { ruleset: Ruleset }, side: number): number;
@@ -141,3 +150,14 @@ export const Daily = DailyJs as unknown as DailyApi;
 export const Ach = AchievementsJs as unknown as AchievementsApi;
 export const Themes = ThemesJs as unknown as ThemesApi;
 export const Rng = RngJs as unknown as RngApi;
+
+export interface CupRound {
+  cup: string; round: number; boss: boolean; opponent: string; ai: number; theme: string; seed: number; ruleset: Partial<Ruleset>;
+}
+export interface Cup { id: string; key: string; theme: string; ai: number[]; names: string[] }
+interface CupsApi {
+  CUPS: Cup[]; CUP_ROUNDS: number; HANDLING_UNLOCKS: Record<string, number>; HANDLING_IDS: string[];
+  getCup(id: string): Cup | null; cupRound(cup: string, round: number): CupRound | null; handlingUnlocked(id: string, wins: number): boolean;
+  drillRuleset(o: { speed?: string; bumpers?: number; shot?: string }): Partial<Ruleset>;
+}
+export const Cups = CupsJs as unknown as CupsApi;

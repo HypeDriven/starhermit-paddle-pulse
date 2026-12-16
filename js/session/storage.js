@@ -104,11 +104,11 @@ export function defaultSettings() {
       captions: true,
     },
     controls: {
-      keys: { left: 'ArrowLeft', right: 'ArrowRight', serve: 'Space', pause: 'Escape', undo: 'KeyU', camera: 'KeyC', hint: 'KeyH' },
+      keys: { left: 'ArrowLeft', right: 'ArrowRight', serve: 'Space', chop: 'KeyZ', smash: 'KeyX', parry: 'KeyV', over: 'KeyB', lungeleft: 'KeyQ', lungeright: 'KeyE', pause: 'Escape', undo: 'KeyU', camera: 'KeyC', hint: 'KeyH' },
       gamepad: { moveAxis: 0, serve: 0, pause: 9, altLeft: 14, altRight: 15 },
     },
     tutorialDone: {},
-    solo: { difficulty: 'steady' },
+    solo: { difficulty: 'steady', handling: 'standard', drill: { speed: 'steady', bumpers: 0, shot: 'center' } },
   };
 }
 
@@ -119,6 +119,7 @@ export function migrateSettings(s) {
   for (const k of ['audio', 'graphics', 'camera', 'accessibility', 'controls', 'privacy', 'solo']) {
     merged[k] = { ...d[k], ...(s[k] || {}) };
   }
+  merged.solo.drill = { ...d.solo.drill, ...((s.solo || {}).drill || {}) };
   merged.controls.keys = { ...d.controls.keys, ...((s.controls || {}).keys || {}) };
   merged.controls.gamepad = { ...d.controls.gamepad, ...((s.controls || {}).gamepad || {}) };
   // v1 builds stored a single `tier` (auto|low|medium|high) and an unused bloom flag.
@@ -145,6 +146,7 @@ export function defaultProgress() {
     challenges: {}, // id -> { cleared, best }
     dailies: {}, // date -> { won, score, duration, seed, rulesetVersion }
     achievements: {}, // key -> { at, progress }
+    cups: {}, // cup id -> { round: rounds cleared, won }
     streak: { current: 0, best: 0 },
     totals: { matches: 0, wins: 0, angledHits: 0, masteryCleared: 0 },
     leaderboards: { daily: {}, local: [] }, // local entries: validated below
@@ -156,7 +158,7 @@ export function migrateProgress(p) {
   const d = defaultProgress();
   if (!p || typeof p !== 'object') return d;
   const merged = { ...d, ...p };
-  for (const k of ['journey', 'challenges', 'dailies', 'achievements', 'leaderboards']) {
+  for (const k of ['journey', 'challenges', 'dailies', 'achievements', 'leaderboards', 'cups']) {
     merged[k] = { ...d[k], ...(p[k] || {}) };
   }
   merged.streak = { ...d.streak, ...(p.streak || {}) };
@@ -182,6 +184,10 @@ export function mergeProgress(remote, local) {
   for (const id of new Set([...Object.keys(a.challenges), ...Object.keys(b.challenges)])) {
     const x = a.challenges[id], y = b.challenges[id];
     out.challenges[id] = y?.cleared ? y : x?.cleared ? x : (y || x);
+  }
+  for (const id of new Set([...Object.keys(a.cups), ...Object.keys(b.cups)])) {
+    const x = a.cups[id] || {}, y = b.cups[id] || {};
+    out.cups[id] = { round: Math.max(x.round || 0, y.round || 0), won: Boolean(x.won || y.won) };
   }
   out.dailies = { ...a.dailies, ...b.dailies };
   for (const key of new Set([...Object.keys(a.achievements), ...Object.keys(b.achievements)])) {

@@ -1,0 +1,77 @@
+# Cup nights, Speed rush and the Drill table from All modes on the desktop: the cup's bracket and first round, the pro
+# moves (serve, chop, smash hold and release, parry, lunge, overdrive refused with an empty meter) and the pro buttons,
+# the rush match, the drill options and a drill serve.
+until 300 Paddle Pulse
+frames 30
+click =All modes
+until 60 Choose a mode
+frames 10
+click =Cup nights
+until 60 Dawn Cup
+frames 10
+expect Wren
+save cups
+click =Play Wren
+until 60 Round 1 vs Wren
+frames 10
+expect Pro moves
+save cup-setup
+click =Start
+until 400 =GO
+frames 90
+key Space 2
+frames 120
+key KeyZ 2
+frames 20
+key KeyX 40
+frames 20
+key KeyV 2
+frames 20
+key KeyQ 2
+frames 20
+key KeyB 2
+frames 5
+expect Not ready yet
+save cup-play
+key Escape 2
+until 60 Leave match
+frames 10
+click =Leave match
+until 60 Choose a mode
+frames 10
+click =Speed rush
+until 60 90 seconds
+frames 10
+save rush-setup
+click =Start
+until 400 =GO
+frames 90
+key Space 2
+frames 200
+save rush-play
+key Escape 2
+until 60 Leave match
+frames 10
+click =Leave match
+until 60 Choose a mode
+frames 10
+click =Drill table
+until 60 Ball speed
+frames 10
+save drill-setup
+click =Fast
+frames 5
+click =Left
+frames 5
+click =Start
+until 400 =GO
+frames 90
+key Space 2
+frames 200
+save drill-play
+key Escape 2
+until 60 Leave match
+frames 10
+click =Leave match
+until 60 Choose a mode
+frames 10

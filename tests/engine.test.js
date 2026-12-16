@@ -5,12 +5,93 @@ import assert from 'node:assert/strict';
 import {
   createMatch, step, applyCommand, validateCommand, legalActions, serializeState,
   deserializeState, migrateState, stateHash, decideTiebreak, scoreBreakdown,
-  PHASE, CMD, INVALID, TERMINAL, TICK_RATE, normalizeRuleset,
+  PHASE, CMD, INVALID, TERMINAL, TICK_RATE, normalizeRuleset, paddleY, SPEED_RUSH_RULESET,
 } from '../js/rules/engine.js';
 
 function freshMatch(ruleset = {}, seed = 42) {
   return createMatch({ seed, ruleset });
 }
+
+function returnAt(side, offset, curveReturns = true) {
+  const s = freshMatch({ curveReturns });
+  const incoming = side === 0 ? -1 : 1;
+  const radius = s.ruleset.ballRadius;
+  Object.assign(s.ball, {
+    x: offset * (s.paddles[side].halfW + radius),
+    y: paddleY(s, side) - incoming * (radius + 0.01),
+    vx: 0,
+    vy: incoming * s.ball.speed,
+  });
+  s.phase = PHASE.RALLY;
+  step(s);
+  return s;
+}
+
+test('speed rush: the ball accelerates every tick, caps, and the 90 s clock ends the match', () => {
+  const s = freshMatch(SPEED_RUSH_RULESET);
+  assert.equal(s.ruleset.maxTicks, TICK_RATE * 90);
+  applyCommand(s, { player: 0, type: CMD.SERVE });
+  const v0 = Math.hypot(s.ball.vx, s.ball.vy);
+  for (let i = 0; i < TICK_RATE && s.phase === PHASE.RALLY; i++) {
+    s.ball.y = 0; // keep it in play; no paddle hits so only the rush gains speed
+    step(s);
+  }
+  const v1 = Math.hypot(s.ball.vx, s.ball.vy);
+  assert.ok(v1 > v0 * 1.035 && v1 < v0 * 1.045, `one second gains ~4%: ${v0} -> ${v1}`);
+  assert.ok(Math.abs(s.ball.speed - v1) < 1e-6, 'speed field tracks velocity');
+  for (let i = 0; i < TICK_RATE * 120; i++) { if (s.phase === PHASE.OVER) break; if (s.phase === PHASE.RALLY) s.ball.y = 0; step(s); }
+  assert.equal(s.phase, PHASE.OVER);
+  assert.equal(s.terminal.reason, TERMINAL.TIME_LIMIT);
+  assert.equal(s.tick, TICK_RATE * 90);
+  assert.ok(s.stats.fastestSpeed <= s.ruleset.maxBallSpeed + 1e-9);
+});
+
+test('rush is off by default, so existing rallies are unchanged', () => {
+  assert.equal(freshMatch().ruleset.rushRate, 0);
+  assert.equal(normalizeRuleset({ rushRate: 'x' }).rushRate, 0);
+  assert.equal(normalizeRuleset({ rushRate: 9 }).rushRate, 1);
+  const s = freshMatch();
+  applyCommand(s, { player: 0, type: CMD.SERVE });
+  const v0 = Math.hypot(s.ball.vx, s.ball.vy);
+  for (let i = 0; i < 60; i++) step(s);
+  assert.ok(Math.abs(Math.hypot(s.ball.vx, s.ball.vy) - v0) < 1e-9);
+});
+
+test('edge returns bend outward for either paddle while center returns stay straight', () => {
+  for (const side of [0, 1]) {
+    for (const direction of [-1, 1]) {
+      const s = returnAt(side, direction * 0.75);
+      const firstVx = direction * s.ball.vx;
+      const speed = s.ball.speed;
+      assert.ok(s.ball.curve);
+      for (let i = 0; i < 30; i++) step(s);
+      assert.equal(s.rally.hits, 1);
+      assert.ok(direction * s.ball.vx > firstVx);
+      assert.ok(Math.abs(Math.hypot(s.ball.vx, s.ball.vy) - speed) < 1e-9);
+    }
+  }
+  const straight = returnAt(0, 0);
+  const legacy = returnAt(0, 0.75, false);
+  const legacyVx = legacy.ball.vx;
+  for (let i = 0; i < 30; i++) {
+    step(straight);
+    step(legacy);
+  }
+  assert.equal(straight.ball.vx, 0);
+  assert.equal(legacy.ball.vx, legacyVx);
+});
+
+test('an in-flight curve survives a snapshot and ends on a side-wall bounce', () => {
+  const s = returnAt(0, 1);
+  const copy = deserializeState(serializeState(s));
+  const wall = s.ruleset.arena.w / 2 - s.ruleset.ballRadius;
+  s.ball.x = copy.ball.x = wall - 0.01;
+  step(s);
+  step(copy);
+  assert.equal(stateHash(copy), stateHash(s));
+  assert.equal(s.ball.curve, undefined);
+  assert.ok(s.ball.vx < 0);
+});
 
 test('createMatch is deterministic for a seed', () => {
   const a = freshMatch({}, 7);

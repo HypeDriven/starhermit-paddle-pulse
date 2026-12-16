@@ -49,7 +49,7 @@ const server = createServer((req, res) => {
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/`;
+const url = `http://127.0.0.1:${server.address().port}/?quality=low`;
 
 const { launchChrome } = await import('/home/albert/games/tools/gpu-chrome.mjs');
 const { browser, gpu, close } = await launchChrome(chromium);
@@ -156,7 +156,7 @@ for (const v of views) {
     await page.waitForTimeout(800);
     await shot('results');
     reached = true;
-  } catch (e) { problems.push(`play: ${String(e.message || e).split('\n')[0]}`); await shot('failed'); }
+  } catch (e) { problems.push(`play: ${String(e.message || e).split('\n').slice(0, 3).join(' | ')}`); await shot('failed'); }
   const state = await page.evaluate(() => document.documentElement.dataset.starhermit ?? '');
   const ok = started && state === 'running' && problems.length === 0 && reached;
   failed ||= !ok;

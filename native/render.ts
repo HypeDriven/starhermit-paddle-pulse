@@ -111,7 +111,7 @@ interface World {
   goalMats: { mat: MeshBasicMaterial; pulse: number; base: Color }[];
   obstacles: { def: Obstacle; mesh: Object3D }[];
   paddles: Group[]; edges: MeshBasicMaterial[]; edgeColors: Color[];
-  ball: Group; ballCore: Mesh; ballMat: MeshStandardMaterial | MeshLambertMaterial | MeshPhysicalMaterial; ballLight: PointLight;
+  pickup: Mesh; ball: Group; ballCore: Mesh; ballMat: MeshStandardMaterial | MeshLambertMaterial | MeshPhysicalMaterial; ballLight: PointLight;
   blobs: Mesh[]; strips: InstancedMesh | null; stripPhase: { phase: number; speed: number; color: Color }[];
   motes: { pts: Points; pos: Float32Array; n: number; top: number } | null;
   key: DirectionalLight;
@@ -367,6 +367,9 @@ function buildWorld(ruleset: Ruleset, themeId: string, opts: BuildOptions): Worl
   ballLight.position.y = 0.4;
   ball.add(ballLight);
   root.add(ball);
+  const pickup = new Mesh(new OctahedronGeometry(0.8), new MeshBasicMaterial({ color: theme.accent }));
+  pickup.visible = false;
+  root.add(pickup);
 
   // surround: a ring of instanced pillars (seeded from the theme), light strips on the detailed look
   const detail = detailed ? 1 : 0.35;
@@ -426,7 +429,7 @@ function buildWorld(ruleset: Ruleset, themeId: string, opts: BuildOptions): Worl
 
   return {
     root, ruleset, theme, detailed, floor, grid, gridMat, mirror, goalMats, obstacles, paddles, edges, edgeColors, ball, ballCore, ballMat,
-    ballLight, blobs, strips, stripPhase, motes, key,
+    pickup, ballLight, blobs, strips, stripPhase, motes, key,
   };
 }
 
@@ -781,6 +784,13 @@ export function update(prev: State, cur: State, alpha: number, dt: number): void
   const spd = cur.ball.speed / cur.ruleset.maxBallSpeed;
   w.ballMat.emissiveIntensity = 1.2 + spd * 1.4;
   w.ballLight.intensity = 8 + spd * 14;
+  // Pro rules: the table pickup spins where it waits; a ghost ball taken by the opponent hides the ball from this seat.
+  w.pickup.visible = !!cur.pickup;
+  if (cur.pickup) {
+    w.pickup.position.set(cur.pickup.x, 0.9 + Math.sin(cur.tick / 20) * 0.15, -cur.pickup.y);
+    w.pickup.rotation.y = cur.tick / 30;
+  }
+  w.ballCore.visible = !((cur.ghost ?? 0) > 0 && cur.ghostBy === 1);
   if (cur.phase === "rally") trailPush(bx, 0.42, -by);
   else if (cur.phase === "serve") trailClear();
   for (let sd = 0; sd < 2; sd++) {
@@ -849,6 +859,9 @@ export function handleEvents(events: RulesEvent[]): void {
         spawn(e.x ?? 0, 0.5, z, { count: 46, color: e.player === 0 ? w.theme.paddleA : w.theme.paddleB, speed: 8, life: 0.9 });
         break;
       }
+      case "pickup": spawn(e.x ?? 0, 0.8, z, { count: 18, color: w.theme.accent, speed: 5, up: 3, life: 0.6 }); break;
+      case "shield": spawn(e.x ?? 0, 0.6, z, { count: 24, color: w.theme.accent, speed: 6, life: 0.6 }); break;
+      case "strike": if (e.style === "smash" || e.style === "over") kick(0.5); break;
       case "match-end": spawn(0, 1, side === e.winner ? 6 : -6, { count: 70, color: w.theme.accent, speed: 9, up: 5, life: 1.2 }); break;
       default: break;
     }

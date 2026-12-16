@@ -60,13 +60,14 @@ export const LESSONS = [
     id: 't-angle',
     title: 'Lesson 4 — Angle',
     objective: 'Strike off-center to bend your return.',
-    ruleset: { targetScore: 1, winMargin: 1, ballSpeed: 10, maxReturnAngle: 1.3 },
+    ruleset: { targetScore: 1, winMargin: 1, ballSpeed: 10, firstServer: 1, maxServeAngle: 0, maxReturnAngle: 1.3 },
     ai: 0,
+    aiIdle: true,
     steps: [
       {
         id: 'angled-hit',
         text: 'Hit the ball with the outer half of your paddle to send it wide.',
-        require: { type: 'hit', player: 0, minOffset: 0.45 },
+        require: { type: 'hit', player: 0, minOffset: 0.45, curved: true },
         hint: 'Edge hits bend the return; center hits go straight.',
       },
     ],
@@ -107,7 +108,9 @@ export function stepSatisfied(step, evt) {
     case 'serve':
       return evt.t === 'serve';
     case 'hit':
-      return evt.t === 'paddle' && evt.player === (r.player ?? 0) && (r.minOffset == null || Math.abs(evt.offset) >= r.minOffset);
+      return evt.t === 'paddle' && evt.player === (r.player ?? 0)
+        && (!r.curved || evt.curved)
+        && (r.minOffset == null || Math.abs(evt.offset) >= r.minOffset);
     case 'goal':
       return evt.t === 'goal' && evt.player === (r.player ?? 0);
     case 'match-win':

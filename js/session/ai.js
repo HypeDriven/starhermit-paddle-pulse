@@ -2,7 +2,7 @@
 // the same validated command path as humans — no privileged state access.
 // Deterministic per match seed so replays/goldens are reproducible.
 
-import { CMD, TICK_RATE, paddleY } from '../rules/engine.js';
+import { CMD, METER_MAX, TICK_RATE, advanceBall, paddleY } from '../rules/engine.js';
 import { createRng, next } from '../rules/rng.js';
 import { AI_LEVELS } from '../content/levels.js';
 
@@ -19,6 +19,7 @@ export class AiController {
     this.cmdSeq = 0;
     this.errKey = -1;
     this.errValue = 0;
+    this.strikeKey = -1;
   }
 
   // Called once per tick before engine.step. Returns commands (usually none).
@@ -31,11 +32,14 @@ export class AiController {
     if (state.phase === 'serve' && state.server === this.player) {
       if (this.serveIn < 0) this.serveIn = Math.floor(TICK_RATE * (0.6 + next(this.rng) * 0.8));
       if (--this.serveIn <= 0) {
-        cmds.push({ id: `ai-${this.player}-${++this.cmdSeq}`, player: this.player, type: CMD.SERVE });
+        const placed = r.pro && !r.drill ? { aim: Math.round((next(this.rng) * 2 - 1) * 10) / 10, spin: Math.round((next(this.rng) * 2 - 1) * 5) / 5 } : {};
+        cmds.push({ id: `ai-${this.player}-${++this.cmdSeq}`, player: this.player, type: CMD.SERVE, ...placed });
         this.serveIn = -1;
       }
       // Also drift with the held ball for a less predictable serve.
-      if (this.cool-- <= 0) cmds.push(this.moveCmd(state, this.serveTarget(state)));
+      if ((!this.idle || r.firstServer !== this.player) && this.cool-- <= 0) {
+        cmds.push(this.moveCmd(state, this.serveTarget(state)));
+      }
       return cmds.filter(Boolean);
     }
 
@@ -69,7 +73,35 @@ export class AiController {
       target = b.x * 0.15;
     }
     const cmd = this.moveCmd(state, target);
-    return cmd ? [cmd] : null;
+    const out = cmd ? [cmd] : [];
+    if (r.pro && toward) this.proMoves(state, target, out);
+    return out.length ? out : null;
+  }
+
+  // Pro rules: lunge for a ball the paddle cannot reach, and arm one strike
+  // per incoming shot shortly before contact (chance and style by level).
+  proMoves(state, target, out) {
+    const me = state.paddles[this.player];
+    const tt = timeToReach(state, this.player);
+    if (tt <= 0) return;
+    const speed = state.ruleset.paddleSpeed * 0.88;
+    const gap = Math.abs(target - me.x) - me.halfW * 0.8;
+    if (gap > speed * tt && me.rec <= 0 && !me.lunge && tt < 0.28 && !(me.frozen > 0)) {
+      out.push({ id: `ai-${this.player}-${++this.cmdSeq}`, player: this.player, type: CMD.LUNGE, dir: Math.sign(target - me.x) || 1 });
+      return;
+    }
+    const key = state.rally.hits * 2 + (state.ball.lastHit === this.player ? 1 : 0);
+    if (tt > 0.2 || me.cool > 0 || this.strikeKey === key) return;
+    this.strikeKey = key;
+    const lvl = AI_LEVELS.indexOf(this.level);
+    const roll = next(this.rng);
+    if (state.meter[this.player] >= METER_MAX) {
+      out.push({ id: `ai-${this.player}-${++this.cmdSeq}`, player: this.player, type: CMD.STRIKE, style: 'over' });
+    } else if (roll < 0.12 + 0.1 * lvl) {
+      const fast = state.ball.speed >= state.ruleset.ballSpeed * 1.15;
+      const style = fast && roll < 0.06 + 0.04 * lvl ? 'parry' : roll < 0.07 + 0.05 * lvl ? 'chop' : 'smash';
+      out.push({ id: `ai-${this.player}-${++this.cmdSeq}`, player: this.player, type: CMD.STRIKE, style, hold: 30 + lvl * 12 });
+    }
   }
 
   serveTarget(state) {
@@ -96,6 +128,7 @@ export class AiController {
       cmdSeq: this.cmdSeq,
       errKey: this.errKey,
       errValue: this.errValue,
+      strikeKey: this.strikeKey,
     };
   }
 
@@ -108,6 +141,7 @@ export class AiController {
     this.cmdSeq = saved.cmdSeq;
     this.errKey = saved.errKey ?? -1;
     this.errValue = saved.errValue ?? 0;
+    this.strikeKey = saved.strikeKey ?? -1;
   }
 }
 
@@ -123,12 +157,23 @@ export function timeToReach(state, player) {
 // Mirrors the ball with wall bounces until it reaches the AI's paddle plane.
 export function predictIntercept(state, player) {
   const r = state.ruleset;
-  const b = state.ball;
   const py = paddleY(state, player);
+  const wx = r.arena.w / 2 - r.ballRadius;
+  let b = state.ball;
+  if (b.curve) {
+    b = { ...b, curve: { ...b.curve } };
+    while (b.curve) {
+      const x = b.x;
+      const y = b.y;
+      advanceBall(b, wx);
+      if ((py - y) * (py - b.y) <= 0) {
+        return x + (b.x - x) * ((py - y) / (b.y - y));
+      }
+    }
+  }
   const vy = b.vy || 1e-6;
   const t = (py - b.y) / vy;
   if (t <= 0 || !Number.isFinite(t)) return b.x;
-  const wx = r.arena.w / 2 - r.ballRadius;
   let x = b.x + b.vx * t;
   // Reflect into [-wx, wx] via triangle wave.
   const period = 4 * wx;

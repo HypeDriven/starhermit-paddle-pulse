@@ -1,0 +1,21 @@
+# viewport 390x844
+# Complete the Angle drill with a small drag away from the AI's center serve.
+until 300 Paddle Pulse
+frames 30
+touch =All modes
+until 60 Choose a mode
+frames 10
+touch =Learn
+until 60 Short interactive lessons
+frames 10
+touch =4. Strike off-center to bend your return.
+until 400 =GO
+frames 110
+swipe 195 475 221 475 20
+until 600 =Lesson complete
+frames 20
+expect Lesson 4 — Angle
+save curve-done
+touch =Back to Learn
+until 60 Short interactive lessons
+expect Strike off-center to bend your return. ✓

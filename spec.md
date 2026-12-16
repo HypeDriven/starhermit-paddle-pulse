@@ -1,6 +1,6 @@
 # Paddle Pulse — Product and Game Specification
 
-**Document status:** running specification; the game runs on the StarHermit engine 1.55.0 (host API 1.55, `engine.minor=55`).
+**Document status:** running specification; the game runs on the StarHermit engine 1.62.0 (host API 1.62, `engine.minor=62`).
 **Game index:** 90  
 **Genre:** Realtime paddle sport  
 **Players:** 2–32 players as specified by playlist  
@@ -33,6 +33,24 @@ The rules engine must represent legal actions independently from rendering. It m
 
 The repeated loop is: **track the ball, position the paddle, return with an angle, recover, and defend**. Input is locked only during the shortest non-interruptible resolution phase. Cosmetic animation may continue after the logical state is ready, but skip/fast-forward must settle every object into the exact deterministic end state.
 
+Off-center returns start at a shallower angle and bend outward for up to 0.55 seconds. Contact farther from the center adds more bend. A wall or obstacle bounce ends the curve. The Angle lesson teaches the timing on the same table physics used in matches.
+
+### Pro rules
+
+Cups, the Drill table, and Practice or Speed rush with *Pro moves* on use `ruleset.pro`; every other mode plays without them, so existing seeds, saves and replays are unchanged. A match's rules, never a hidden stat, decide each of these:
+
+- **Chop** (`strike` style `chop`, window 0.3 s): a soft touch. The return gains no pace (at most 0.72 of the incoming speed, never below 0.8 of the serve speed) and leaves flatter, so it dies short of the far paddle.
+- **Charged smash** (`smash`, window 0.25 s): the strike is armed with the time the key was held (full charge at 0.75 s; touch buttons arm a two-thirds charge). The return gains up to +30% pace on top of the normal gain and flies flatter and without curve.
+- **Parry** (`parry`, window 0.15 s): a timed tap. A fast ball (at least 1.15× serve speed) is deadened to 0.9 × serve speed, a slower one to 0.85 of its speed; the reply is angled away from the opponent's paddle.
+- **Overdrive:** each return within 75% of the paddle's half width adds one to the meter (four fill it); an edge hit or a conceded point empties it. `strike` style `over` with a full meter sends the next return at 1.35× pace nearly straight, and empties the meter.
+- **Lunge** (`lunge`, direction ±1): the paddle bursts 3.6 units along the goal line in 0.05 s, then recovers at 45% speed for 1.25 s; no lunge while recovering or frozen.
+- **Pro serve:** the server's `serve` carries `aim` (−1…1, a fraction of the serve angle) and `spin` (−1, 0, 1: a half-second bend), so placement replaces the random feed. The keys' held direction (or the pointer's side of the paddle) sets the aim; the HUD's Spin button cycles the spin. AI serves place and spin from the AI's seeded stream.
+- A strike has one window and a cooldown (window + 0.375 s); a strike that meets no ball is simply spent. All of it is deterministic: strikes and lunges are commands recorded in the replay with their style, hold, aim, spin and direction, and replays verify.
+- **Table pickups** (`powerups`, boss matches and optional elsewhere): every seven seconds of rally a pickup appears at a seeded spot; the player who last hit the ball takes it by touching it. Grow (own paddle ×1.5, 10 s), shrink (opponent's paddle ×0.65, 10 s), shield (the next goal against the holder is saved and the ball sent back), freeze (opponent's paddle cannot move for 2 s), magnet (for 4 s a ball heading for the holder bends toward the paddle) and ghost (for 3 s the ball is hidden from the other player). A split-ball pickup is not part of the game: a second live ball cannot be shown readably on this table.
+- **Handling styles** are earned by winning matches and chosen on the setup screen (Practice, Cup nights, Speed rush, Drill table; never the Daily, Journey or Challenges): Standard; Wide (3 wins: paddle ×1.2 wider, 12% slower); Curl (6 wins: off-center returns bend 1.6× more); Power (10 wins: smashes charge 45% faster and reach full power sooner).
+
+The AI uses the same commands: per incoming shot it may arm one strike (chance and style by level), lunges for a ball out of reach, and spends a full meter.
+
 ### Scoring and victory
 
 First to the target score wins by the configured margin; authoritative simulation resolves contacts. Results show a component breakdown rather than one unexplained total. Store integers for score and simulation units; format values only in presentation. Ties use, in order: primary objective completion, fewer invalid actions, lower authoritative elapsed time, then stable session identifier.
@@ -44,6 +62,9 @@ First to the target score wins by the configured margin; authoritative simulatio
 - **Daily:** one shared seed and ruleset per UTC day, synchronized to platform time.
 - **Practice:** selectable difficulty, restart, undo where rules permit, and no effect on competitive rating.
 - **Challenge:** constrained goals such as move limits, speed targets, altered layouts, or restricted tools.
+- **Cup nights:** three cups (Dawn, Neon, Zenith) of four rounds against named opponents, each round first to 4 on the pro rules; round four is a boss match (5 points) with arena hazards (bumpers or a moving block) and table pickups. A round has one fixed seed, so a lost round replays identically. Progress is saved per cup (`progress.cups`: rounds cleared, cup won); a loss keeps the cleared rounds.
+- **Speed rush:** 90 seconds on `SPEED_RUSH_RULESET`: the ball starts at 12 and gains 4% of its speed per second of flight (capped at 44), so the rally only gets faster until the clock ends; the higher score wins.
+- **Drill table:** Practice with the serve fixed: the player picks ball speed (slow 10, steady 14, fast 20), 0–2 bumpers and the serve shot (left, center, right); every serve, the player's and the opponent's, is that one shot against an easy opponent, for 3 minutes.
 - **Hosted play:** private invitations and appropriate public matching, with reconnect and authoritative results.
 
 ### Difficulty and content generation
@@ -121,10 +142,12 @@ Actions are declared in `starhermit.txt` (`control.*`, `engine.gamepad.*`) and r
 | `undo` (practice, lessons) | U | Y (North) |
 | `camera` — broadcast ↔ behind paddle | C | RB |
 | `hint` | H | X (West) |
+| `chop` / `smash` (hold, release to strike) / `parry` / `over` — pro moves | Z / X / V / B | LB / RT / LT / right stick press |
+| `lungeleft` / `lungeright` — pro lunge | Q / E | — |
 | `p2left` / `p2right` / `p2serve` (shared-screen 2P) | A / D / W | — |
 
 - Held keys run the paddle's target at the paddle speed and send a move when it is a quarter unit off (the browser build's `pollInputs`); a stick's value scales that speed (the browser build mapped the stick's x to an absolute position; actions make it rebindable). Left-handed controls flip the direction.
-- Pointer and touch: a press on the arena (not on the HUD) steers the paddle to the pointer's x on the paddle plane while held; releasing serves when the player holds the serve (in lessons only where serving is part of the lesson). The HUD's Serve and Pause buttons work with pointer, touch, keys and pads.
+- Pointer and touch: a press on the arena (not on the HUD) steers the paddle to the pointer's x on the paddle plane while held; releasing serves when the player holds the serve (in lessons only where serving is part of the lesson). The HUD's Serve and Pause buttons work with pointer, touch, keys and pads. With the pro rules on, a second row of buttons (Chop, Smash, Parry, Lunge ◀ / ▶, Overdrive n/4, Spin) reaches the same commands; buttons are disabled while their strike is cooling down or the meter is short.
 - Arrow presses during play clear UI focus so they never walk the HUD buttons.
 - The browser build's action names `p2Left` / `p2Right` / `p2Serve` are lowercase now (`p2left` …): account rebinds of those three do not carry over.
 
@@ -148,7 +171,7 @@ The subject is the active playfield at near-tabletop to room scale, framed so st
 
 The arena is drawn on `starhermit:scene` (`native/render.ts`, a port of the browser build's three.js r160 `js/render/scene.js` and `vfx.js`): a hemisphere fill, a soft accent ambient and one key directional light (intensities ÷ π, the engine's convention) whose shadow reaches over the play area; ACES filmic tone mapping (exposure 1.12); the fog range follows the camera's framing distance. The detailed look gives the PBR materials the room environment (`PMREMGenerator.fromScene(new RoomEnvironment(renderer))`, each material its own `envMap` with the old intensity, since at minor 20 `scene.environment` ignores per-material intensity), clear-coated physical paddles, rails, blockers and ball with rounded bevels, the seeded brushed-panel floor running out into the fog (baked once into `assets/textures/floor-<theme>-<256|512>.png` by `tools/bake-floor.mjs`, the old per-pixel canvas code run in node), HDR neon tubes along the rails and paddle edges, light strips on the surround pillars, and soft contact blobs under ball and paddles when shadow maps are off. Floor reflections are a planar mirror: the scene drawn each frame from the camera mirrored in the floor into a render target (half or full window resolution, at most 1600 px), shown under the semi-transparent floor by a small WGSL material (three's Reflector overlay blend). Post effects are the runtime's: `renderer.ao` (GTAO), `renderer.bloom` (threshold 0.88, strength 0.62 × the theme's), `renderer.grade` (linear: S-curve 0.22, saturation 1.12, cool shadows, 0.28 vignette) and `renderer.antialias`. The animated background shimmers the pillar strips, breathes the grid and drifts dust motes; it and the menu backdrop (the arena behind the title screens with a cosmetic rally and a slow camera orbit) freeze under reduced motion.
 
-The **graphics level** is the runtime's (Options › Graphics: Auto from the device, or one of ten levels; render scale, pixel-ratio cap, adaptive resolution, the frame-rate limit and readout are the runtime's too). `native/quality.ts` takes the engine's effects from `levelSettings()` for the frame's level (shadows and their map size, AO resolution and samples, bloom resolution, grade, anti-aliasing) and maps the level's quality tier to the browser build's art presets and budgets (`js/render/gfx.js`, removed). At each tier's first level:
+The runtime chooses the base graphics level. Options › Graphics offers Auto and Custom, including render scale, adaptive resolution and the frame-rate controls. `native/quality.ts` takes the engine's effects from `levelSettings()` for the frame's base level (shadows and their map size, AO resolution and samples, bloom resolution, grade, anti-aliasing) and maps the level's quality tier to the game's art presets and budgets. At each tier's first level:
 
 | Tier | Shadows | AO | Bloom / grade | AA | Reflections | Particles | Background | Look |
 |---|---|---|---|---|---|---|---|---|
@@ -198,11 +221,11 @@ Follow the skill pack's acceptance gate: deterministic seeds, debug views for co
 
 ### Client modules
 
-The game is a StarHermit engine script game (`engine.entry=native/main.ts`, engine 1.55.0, `engine.minor=55`), played natively by the StarHermit client and in browsers by the engine's web runtime from the loader `index.html` (written by `npm run package`).
+The game is a StarHermit engine script game (`engine.entry=native/main.ts`, engine 1.62.0, `engine.minor=62`), played natively by the StarHermit client and in browsers by the engine's web runtime from the loader `index.html` (written by `npm run package`).
 
 - `js/rules/*.js` (pure, unchanged in what they decide): the deterministic 120 Hz rules (`engine.js`: commands, physics, scoring, terminal reasons, state hash, replay envelope and verifier), seeded streams (`rng.js`), canonical hashing (`hash.js`).
 - `js/session/*.js`: the session (`match.js`: command intake with dedupe, AI seats, undo snapshots, interpolation data, resume snapshots), the AI (`ai.js`), the versioned, checksummed documents with settings/progress migration and merge (`storage.js`, on a pluggable backend).
-- `js/content/*.js`: Journey, Challenges, practice difficulties, lessons and their step checks, the Daily, themes and colour-vision palettes, achievements, offline validators.
+- `js/content/*.js`: Journey, Challenges, practice difficulties, lessons and their step checks, the Daily, themes and colour-vision palettes, achievements, offline validators, cups, handling unlocks and the drill table's rules (`cups.js`).
 - `assets/strings.json`: the string tables (keyed UI strings, content keyed by its US-English text) in the nine required locales and complete regional variants, loaded through the engine's `strings`.
 - `js/migrate.js`: reading the browser build's cloud save and account settings.
 - `native/main.ts`: the flow, input into commands, lessons, results, progress, the resume snapshot, the lifecycle, the fixed-step clock. `native/screens.ts`: the HUD, screens, toasts and captions on `starhermit:ui`. `native/render.ts`: the arena on `starhermit:scene`. `native/audio.ts`: sounds and music on `starhermit:audio`. `native/platform.ts`: saves, settings, the player, the clock, leaderboards. `native/quality.ts`, `native/style.ts`, `native/i18n.ts`, `native/game.ts` (typed facade over the js modules).
@@ -226,7 +249,7 @@ The game is a StarHermit engine script game (`engine.entry=native/main.ts`, engi
 ## 6. StarHermit integration
 
 ### Packaging and launch
-- `starhermit.txt`: name, description, owner, `server=score-script.js`, version, cover, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.55.0`, `engine.minor=55`, `engine.capabilities=platform,storage,clipboard`, the controls and gamepad defaults. `npm run package` (`starhermit package --web .`) writes the loader `index.html` and `starhermit-files.json`; run it after every change. `.starhermitignore` leaves out tests/, tools/, spec, licence, cover art and the sfx manifests.
+- `starhermit.txt`: name, description, owner, `server=score-script.js`, version, cover, `launch=index.html`, `engine.api=1`, `engine.entry=native/main.ts`, `engine.version=1.62.0`, `engine.minor=62`, `engine.capabilities=platform,storage,clipboard`, the controls and gamepad defaults. `npm run package` (`starhermit package --web .`) writes the loader `index.html` and `starhermit-files.json`; run it after every change. `.starhermitignore` leaves out tests/, tools/, spec, licence, cover art and the sfx manifests.
 - No game code reads tokens or calls the game's own routes; the runtime owns sign-in, token renewal and the platform's endpoints.
 
 ### Identity, preferences, and progress
@@ -311,6 +334,8 @@ This document does **not** authorize implementation, asset production, monetizat
 - The shared-screen second player's keys move the paddle while held (the browser build stepped two units per key-repeat).
 - The Hosted Play mode card says Unranked (the browser build's "Ranked when hosted" chip promised a recording that never existed).
 - The resume snapshot and progress are not shared with the browser build's localStorage: guests' old browser progress cannot migrate (signed-in players' cloud saves do).
+- Online rooms (hosted 1v1 rooms, private lobbies, spectator seats) are not part of this build: they need the platform's matchmaking and an authoritative room server, neither of which exists for this game. Hosted play remains shared-screen 2P.
+- The additional language tables (`nl-BE` … `km-VN`) carry the new pro-rules, cup, drill and handling strings in English until they are translated; the nine required locales and their regional variants are fully translated.
 - Pre-existing rules behaviour kept as is (replays and the validators depend on it): the time-limit tiebreak's last step uses the session id, and practice / shared-screen seeds come from the device clock.
 
 <!-- regional-localization:start -->
@@ -321,9 +346,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -333,4 +358,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+The runtime provides Auto and Custom graphics options. Auto can use a device recommendation, and Custom can lower individual effects. StarHermit 1.62.0 also stabilizes startup graphics budgets on slower mobile GPUs and delays reduced lit-shader translation until first use.

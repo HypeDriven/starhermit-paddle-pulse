@@ -28,7 +28,7 @@ import { isDown, onAction, onPointerButton, onPointerMove, onTouch, value, vibra
 import * as ui from "starhermit:ui";
 import { onSessionEnded, reportBug, requestSignIn } from "starhermit:platform";
 import {
-  Ach, Daily, Levels, Rules, Sess, Store, Themes, Tutorials, type Breakdown, type Challenge, type Daily as DailyCard, type Difficulty, type Lesson,
+  Ach, Cups, Daily, Levels, Rules, Sess, Store, Themes, Tutorials, type Breakdown, type Challenge, type Command, type CupRound, type Daily as DailyCard, type Difficulty, type Lesson,
   type Level, type Match, type Ruleset, type RulesEvent, type Seat, type Terminal,
 } from "./game.ts";
 import * as audio from "./audio.ts";
@@ -47,12 +47,12 @@ export const progress = platform.progress;
 
 export type Screen =
   | "title" | "modes" | "journey" | "challenges" | "learn" | "setup" | "daily" | "lobby" | "pause" | "results" | "settings"
-  | "achievements" | "boards" | "help" | "profile" | "resume";
+  | "achievements" | "boards" | "help" | "profile" | "resume" | "cups" | "drill";
 export type Phase = "boot" | "title" | "setup" | "countdown" | "active" | "paused" | "resolving" | "results";
 export interface Ctx {
   mode: string; contentId: string; title: string; brief: string; objective?: string; theme: string; seed: number;
   ruleset: Partial<Ruleset>; seats: Seat[]; allowUndo: boolean; ranked: boolean; aiIdle?: boolean;
-  ref?: Level | Challenge | Difficulty; lesson?: Lesson; daily?: DailyCard; startLabel?: string;
+  ref?: Level | Challenge | Difficulty; lesson?: Lesson; daily?: DailyCard; startLabel?: string; cup?: CupRound;
 }
 export interface ResultsView {
   title: string; headline: string; sub: string; breakdown: [string, string][]; starsEarned: number | null;
@@ -182,6 +182,16 @@ export function localizeCtx(ctx: Ctx): Ctx {
   } else if (ctx.mode === "practice" && ctx.ref) {
     ctx.title = t("match.practiceTitle", { name: tc((ctx.ref as Difficulty).name) });
     ctx.brief = t("match.practiceBrief");
+  } else if (ctx.mode === "cup" && ctx.cup) {
+    const cup = Cups.getCup(ctx.cup.cup)!;
+    ctx.title = t("cup.matchTitle", { cup: t(cup.key), round: ctx.cup.round, name: ctx.cup.opponent });
+    ctx.brief = ctx.objective = t(ctx.cup.boss ? "cup.bossBrief" : "cup.roundBrief", { name: ctx.cup.opponent });
+  } else if (ctx.mode === "rush") {
+    ctx.title = t("rush.title");
+    ctx.brief = ctx.objective = t("rush.brief");
+  } else if (ctx.mode === "drill") {
+    ctx.title = t("drill.title");
+    ctx.brief = ctx.objective = t("drill.brief");
   } else if (ctx.mode === "hosted-local") {
     ctx.title = t("match.localTitle");
     ctx.brief = t("match.localBrief");
@@ -216,6 +226,58 @@ export function challengeCtx(ch: Challenge): Ctx {
     mode: "challenge", contentId: ch.id, ref: ch, theme: ch.theme, seed: ch.seed, ruleset: { ...ch.ruleset },
     seats: buildSeats("ai", ch.ai), ranked: false, allowUndo: false, title: "", brief: "",
   });
+}
+export function cupCtx(r: CupRound): Ctx {
+  const lv = r.ai;
+  return localizeCtx({
+    mode: "cup", contentId: `cup-${r.cup}-${r.round}`, cup: r, theme: r.theme, seed: r.seed, ruleset: { ...r.ruleset },
+    seats: [{ kind: "human", name: playerName() }, { kind: "ai", level: lv, name: r.opponent }], ranked: false, allowUndo: false, title: "", brief: "",
+  });
+}
+/** The next round of a cup the player has not cleared yet (null when the cup is won). */
+export function cupNextRound(id: string): CupRound | null {
+  const done = progress.cups[id]?.round ?? 0;
+  return done >= Cups.CUP_ROUNDS ? null : Cups.cupRound(id, done + 1);
+}
+export function rushCtx(): Ctx {
+  const diff = currentDifficulty();
+  return localizeCtx({
+    mode: "rush", contentId: "rush", theme: "solar-flare", seed: (Date.now() ^ 0x5eed5) >>> 0, ruleset: { ...Rules.SPEED_RUSH_RULESET },
+    seats: buildSeats("ai", diff.ai), ranked: false, allowUndo: false, title: "", brief: "",
+  });
+}
+export function drillCtx(): Ctx {
+  const d = settings.solo.drill;
+  return localizeCtx({
+    mode: "drill", contentId: "drill", theme: "deep-current", seed: 0xd1111, ruleset: Cups.drillRuleset(d),
+    seats: buildSeats("ai", 0), ranked: false, allowUndo: false, title: "", brief: "",
+  });
+}
+export function openDrill(): void { click(); openSetup(drillCtx()); }
+export function setDrill(key: "speed" | "bumpers" | "shot", value: string | number): void {
+  click();
+  (settings.solo.drill as Record<string, string | number>)[key] = value;
+  platform.saveSettings();
+  if (app.ctx?.mode === "drill") app.ctx = drillCtx();
+}
+/** Modes whose rules may carry the player's handling style and the pro moves toggle. */
+export const handlingModes = ["practice", "cup", "rush", "drill"];
+export function unlockedHandlings(): string[] {
+  return Cups.HANDLING_IDS.filter((id) => Cups.handlingUnlocked(id, progress.totals.wins));
+}
+export function cycleHandling(): void {
+  click();
+  const list = unlockedHandlings();
+  const i = list.indexOf(settings.solo.handling);
+  settings.solo.handling = list[(i + 1) % list.length]!;
+  platform.saveSettings();
+}
+export function togglePro(): void {
+  const ctx = app.ctx;
+  if (!ctx) return;
+  click();
+  const on = !ctx.ruleset.pro;
+  ctx.ruleset = { ...ctx.ruleset, pro: on, powerups: on && !!ctx.ruleset.powerups };
 }
 export function currentDifficulty(): Difficulty {
   return Levels.PRACTICE_DIFFICULTIES.find((d) => d.id === settings.solo.difficulty) ?? Levels.PRACTICE_DIFFICULTIES[1]!;
@@ -287,6 +349,7 @@ export function leaveMatch(): void {
 // ------------------------------------------------------------------ the match
 function effectiveRuleset(ctx: Ctx): Partial<Ruleset> {
   const r = { ...ctx.ruleset };
+  if (handlingModes.includes(ctx.mode)) r.handling = [unlockedHandlings().includes(settings.solo.handling) ? settings.solo.handling : "standard", "standard"];
   if (settings.accessibility.timingAssist && ctx.seats[1]!.kind === "ai") r.paddleWidth = (r.paddleWidth ?? 3.4) * 1.25; // declared assist, solo only
   return r;
 }
@@ -417,10 +480,33 @@ function submitMove(player: number, x: number): void {
   // so its moves count from where the paddle was when the key went down (the browser build only saw drags pass).
   else if (app.lesson && player === 0) lessonEvent({ t: "cmd", type: "move", dx: x - (keyOrigin ?? prevTx) });
 }
+/** Pro serve: the server's held direction (or the pointer's side of the paddle) places the feed; the spin choice curves it. */
+export let serveSpin = 0;
+export function cycleSpin(): void { click(); serveSpin = serveSpin === 0 ? -1 : serveSpin === -1 ? 1 : 0; }
 export function submitServe(player = 0): void {
   const m = app.match;
   if (!m || app.phase !== "active") return;
-  const res = m.submit({ id: Sess.nextCmdId(player), player, type: Rules.CMD.SERVE });
+  const cmd: Command = { id: Sess.nextCmdId(player), player, type: Rules.CMD.SERVE };
+  if (m.state.ruleset.pro && player === 0 && !m.state.ruleset.drill) {
+    let aim = value("right") - value("left");
+    if (settings.accessibility.leftHanded) aim = -aim;
+    if (aim === 0 && pointerX != null) aim = Math.max(-1, Math.min(1, (pointerX - m.state.paddles[0]!.x) / 6));
+    cmd.aim = Math.round(aim * 10) / 10;
+    cmd.spin = serveSpin;
+  }
+  const res = m.submit(cmd);
+  if (!res.ok) explainInvalid(res.reason ?? "");
+}
+export function submitStrike(style: string, hold = 0): void {
+  const m = app.match;
+  if (!m || app.phase !== "active" || !m.state.ruleset.pro) return;
+  const res = m.submit({ id: Sess.nextCmdId(0), player: 0, type: Rules.CMD.STRIKE, style, hold });
+  if (!res.ok) explainInvalid(res.reason ?? "");
+}
+export function submitLunge(dir: number): void {
+  const m = app.match;
+  if (!m || app.phase !== "active" || !m.state.ruleset.pro) return;
+  const res = m.submit({ id: Sess.nextCmdId(0), player: 0, type: Rules.CMD.LUNGE, dir });
   if (!res.ok) explainInvalid(res.reason ?? "");
 }
 function explainInvalid(reason: string): void {
@@ -429,6 +515,7 @@ function explainInvalid(reason: string): void {
   const key = ({
     "match-finished": "invalid.finished", "not-serve-phase": "invalid.notServePhase", "not-your-serve": "invalid.notYourServe",
     "out-of-bounds": "invalid.outOfBounds", "move-limit-exceeded": "invalid.moveLimit",
+    "pro-rules-off": "invalid.proOff", "not-rally-phase": "invalid.notRally", "not-ready": "invalid.notReady", "meter-not-full": "invalid.meter",
   } as Record<string, string>)[reason] ?? "invalid.fallback";
   toast(t(key), "error");
 }
@@ -496,6 +583,10 @@ function showResults(m: Match, ctx: Ctx): void {
   const unlocked = awardAchievements(m, won);
   if (starsEarned) for (let s = 0; s < starsEarned; s++) after(300 + s * 250, () => audio.ui("star"));
   let nextLabel = t("common.cont");
+  if (ctx.mode === "cup" && ctx.cup && won) {
+    const next = cupNextRound(ctx.cup.cup);
+    nextLabel = next ? t("cup.nextRound", { round: next.round, name: next.opponent }) : t("cup.won");
+  }
   if (ctx.mode === "journey" && won && ctx.ref) {
     const next = Levels.getJourneyLevel((ctx.ref as Level).index + 1);
     nextLabel = next ? t("results.nextStage", { title: tc(next.title) }) : t("results.journeyDone");
@@ -549,6 +640,12 @@ function recordProgress(ctx: Ctx, won: boolean, terminal: Terminal): void {
   } else progress.streak.current = 0;
   progress.rating.matches++;
   progress.rating.mu = Math.max(1, progress.rating.mu + (won ? 0.5 : -0.35));
+  if (ctx.mode === "cup" && won && ctx.cup) {
+    const rec = progress.cups[ctx.cup.cup] || { round: 0, won: false };
+    rec.round = Math.max(rec.round, ctx.cup.round);
+    rec.won = rec.won || ctx.cup.round >= Cups.CUP_ROUNDS;
+    progress.cups[ctx.cup.cup] = rec;
+  }
   if (ctx.mode === "challenge" && won && ctx.ref) progress.challenges[ctx.ref.id] = { cleared: true, best: terminal.score.join("-") };
   if (ctx.mode === "daily" && ctx.ranked) {
     // One ranked result per day: the match context carries the day's date.
@@ -609,6 +706,12 @@ export function resultsNext(): void {
   click();
   const ctx = app.ctx;
   close("results");
+  if (ctx?.mode === "cup" && ctx.cup) {
+    const next = app.match?.result?.winner === 0 ? cupNextRound(ctx.cup.cup) : null;
+    toTitleThen("cups");
+    if (next) openSetup(cupCtx(next));
+    return;
+  }
   if (ctx?.mode === "journey" && ctx.ref && app.match?.result?.winner === 0) {
     const next = Levels.getJourneyLevel((ctx.ref as Level).index + 1);
     if (next) { toTitleThen("journey"); openSetup(journeyCtx(next)); return; }
@@ -748,7 +851,14 @@ export function refreshBoards(): void {
 
 // ------------------------------------------------------------------ input
 const playing = (): boolean => app.phase === "active" && !app.stack.length;
+let smashHeld = -1;
 onAction((e) => {
+  if (e.action === "smash" && !e.pressed && smashHeld >= 0) {
+    const m = app.match;
+    if (m && playing()) submitStrike("smash", m.state.tick - smashHeld);
+    smashHeld = -1;
+    return;
+  }
   if (!e.pressed) return;
   const fresh = frame().frame !== app.openedFrame;
   const s = top();
@@ -760,6 +870,12 @@ onAction((e) => {
   switch (e.action) {
     case "pause": if (fresh) { audio.ui("back"); openPause(); } break;
     case "serve": ui.setFocus(null); submitServe(0); break;
+    case "chop": submitStrike("chop"); break;
+    case "parry": submitStrike("parry"); break;
+    case "over": submitStrike("over"); break;
+    case "smash": if (app.match && app.match.state.ruleset.pro) smashHeld = app.match.state.tick; break;
+    case "lungeleft": submitLunge(settings.accessibility.leftHanded ? 1 : -1); break;
+    case "lungeright": submitLunge(settings.accessibility.leftHanded ? -1 : 1); break;
     case "undo": doUndo(); break;
     case "camera": toggleCamera(); break;
     case "hint": showHint(); break;
@@ -851,6 +967,8 @@ function handleEvents(events: RulesEvent[]): void {
       haptic(e.player === 0 ? 40 : 80);
       announce(t("announce.score", { a: e.score![0]!, b: e.score![1]!, suffix: e.player === 0 ? t("announce.yourPoint") : "" }));
     }
+    if (e.t === "pickup" && e.kind) toast(t(e.player === 0 ? "pickup.you" : "pickup.opp", { name: t("pickup." + e.kind) }), e.player === 0 ? "success" : "info", 1800);
+    if (e.t === "strike" && e.player === 0 && e.style === "over") haptic(30);
     if (e.t === "match-end") announce(e.winner === 0 ? t("announce.won") : t("announce.lost"), true);
   }
 }
@@ -896,8 +1014,10 @@ onFixedUpdate(() => {
   if (hidden) return;
   timers.advance(DT);
   const m = app.match;
-  if (app.phase === "active" && m && !m.finished && !app.stack.length) {
-    pollInputs();
+  // Let the final return fly during the Angle lesson's completion toast.
+  const watchingCurve = app.phase === "resolving" && app.lesson?.def.id === "t-angle";
+  if ((app.phase === "active" || watchingCurve) && m && !m.finished && !app.stack.length) {
+    if (!watchingCurve) pollInputs();
     const events = m.step();
     if (events.length) handleEvents(events);
     if (m.finished && app.phase === "active") endMatch();

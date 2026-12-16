@@ -4,6 +4,7 @@ tests/
 tools/
 server.js
 spec.md
+todo.md
 LICENSE.md
 coverart.png
 sfx/manifest.json

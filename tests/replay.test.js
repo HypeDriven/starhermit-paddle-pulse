@@ -54,6 +54,20 @@ test('replay envelope verifies end-to-end (verifyReplay)', () => {
   assert.equal(res.ok, true, `mismatch at tick ${res.mismatchTick}`);
 });
 
+test('replays recorded before the curve rule use straight returns', () => {
+  const match = new LocalMatch({
+    seats: [{ kind: 'human' }, { kind: 'human' }],
+    seed: 11,
+    ruleset: { maxServeAngle: 0, curveReturns: false },
+  });
+  match.submit({ id: 'move', player: 1, type: 'move', x: 1.5 });
+  match.submit({ id: 'serve', player: 0, type: 'serve' });
+  for (let i = 0; i < TICK_RATE * 2; i++) match.step();
+  assert.equal(match.state.rally.hits, 1);
+  delete match.replay.ruleset.curveReturns;
+  assert.equal(verifyReplay(match.replay).ok, true);
+});
+
 test('golden: easy, hard, and terminal sessions match stored expectations', () => {
   const goldens = [];
   for (const [name, seed, ruleset] of [

@@ -5,9 +5,9 @@
 // tier (frame().quality), the browser build's four presets (js/render/gfx.js),
 // with particles and motes scaled within the tier by the level's particle budget
 // over the tier's anchor level (at most 2×). The runtime owns the rest of what
-// the old Graphics panel did: Auto and the level choice, render scale and the
-// pixel-ratio cap, adaptive resolution, the frame-rate limit and readout. The old
-// panel's per-effect overrides are not offered (the runtime's Options choose a level).
+// the old Graphics panel did: Auto and Custom, render scale and the pixel-ratio
+// cap, adaptive resolution, the frame-rate limit and readout. Custom can lower
+// the rendered effects from the scene settings defined here.
 import { levelSettings, type GraphicsLevel, type LevelSettings, type QualityTier } from "starhermit:engine";
 import type { AntialiasMode } from "starhermit:scene";
 

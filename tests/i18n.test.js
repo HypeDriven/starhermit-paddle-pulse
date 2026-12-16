@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { LESSONS } from '../js/content/tutorials.js';
 import { JOURNEY_LEVELS, CHALLENGES, PRACTICE_DIFFICULTIES } from '../js/content/levels.js';
 import { ACHIEVEMENTS } from '../js/content/achievements.js';
-import { TERMINAL } from '../js/rules/engine.js';
+import { TERMINAL, POWERUPS, HANDLINGS } from '../js/rules/engine.js';
+import { CUPS } from '../js/content/cups.js';
 import { defaultSettings } from '../js/session/storage.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,7 +41,10 @@ function usedKeys() {
   for (const a of Object.keys(defaultSettings().controls.keys)) keys.add('action.' + a);
   const main = fs.readFileSync(path.join(ROOT, 'native/main.ts'), 'utf8');
   for (const m of main.matchAll(/"(caption\.\w+)"/g)) keys.add(m[1]);
-  for (const id of ['learn', 'journey', 'daily', 'practice', 'challenge', 'hosted']) keys.add(`modes.${id}Sub`);
+  for (const id of ['learn', 'journey', 'daily', 'practice', 'challenge', 'hosted', 'cup', 'rush', 'drill']) keys.add(`modes.${id}Sub`);
+  for (const k of POWERUPS) keys.add('pickup.' + k);
+  for (const k of Object.keys(HANDLINGS)) { keys.add('handling.' + k); keys.add('handling.' + k + 'Body'); }
+  for (const c of CUPS) keys.add(c.key);
   return keys;
 }
 

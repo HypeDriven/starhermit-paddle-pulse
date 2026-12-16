@@ -40,11 +40,11 @@ import { frame } from "starhermit:engine";
 import { bindingLabel, requestRebind } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
-import { Ach, Levels, Tutorials, type Level } from "./game.ts";
+import { Ach, Cups, Levels, Rules, Tutorials, type Level } from "./game.ts";
 import { fmtInt, fmtTime, t, tc } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import {
-  app, back, canServe, canUndo, challengeCtx, click, copyInvite, dailyNow, discardSnapshot, doUndo, hostLocal, hudRects, journeyCtx,
+  app, back, canServe, canUndo, challengeCtx, click, copyInvite, cupCtx, cupNextRound, cycleHandling, cycleSpin, dailyNow, drillCtx, handlingModes, rushCtx, serveSpin, setDrill, submitLunge, submitStrike, togglePro, unlockedHandlings, discardSnapshot, doUndo, hostLocal, hudRects, journeyCtx,
   later, leaderboardLine, leaveMatch, msUntilNextDaily, openPause, openScreen, openSetup, playDaily, playLesson, playerName, progress,
   quickPlay, replayTutorials, resetProgress, restartMatch, resultsNext, resultsRetry, resultsVerify, resumeFromSnapshot, resumeMatch,
   saveProfileName, sendReport, setSetting, settings, signIn, startMatch, submitServe, syncNow, top, type Screen,
@@ -239,6 +239,7 @@ function screen(s: Screen, L: Layout): void {
     case "help": page("help", L, helpScreen, w); break;
     case "profile": page("profile", L, profileScreen, w); break;
     case "resume": page("resume", L, resumeScreen, w); break;
+    case "cups": page("cups", L, cupsScreen, w); break;
   }
 }
 function backButton(w: number, text = t("common.back"), id = "btn-back"): void {
@@ -269,15 +270,35 @@ function hud(L: Layout): void {
     para(app.objective, w, "hud-objective", "hud-objective");
     para(app.sub, w, "hud-sub", "hud-sub");
   };
-  const btns = (style: "btn" | "btn-tray"): Btn[] => [
-    { id: "hud-serve", text: t("hud.serve"), style: style === "btn" ? "btn-primary" : "btn-tray-primary", act: () => submitServe(0), disabled: !canServe() },
-    { id: "hud-pause", text: t("hud.pause"), style, act: () => { click(); openPause(); } },
-  ];
+  const pro = !!m.state.ruleset.pro;
+  const me = m.state.paddles[0]!;
+  const meter = m.state.meter?.[0] ?? 0;
+  const btns = (style: "btn" | "btn-tray"): Btn[] => {
+    const list: Btn[] = [
+      { id: "hud-serve", text: t("hud.serve"), style: style === "btn" ? "btn-primary" : "btn-tray-primary", act: () => submitServe(0), disabled: !canServe() },
+      { id: "hud-pause", text: t("hud.pause"), style, act: () => { click(); openPause(); } },
+    ];
+    return list;
+  };
+  // Pro moves: a second row of strike buttons (touch and pointer); keys and pads reach the same commands.
+  const proBtns = (style: string): Btn[] => {
+    const ready = (me.cool ?? 0) <= 0 && m.state.phase === "rally";
+    const full = meter >= Rules.METER_MAX;
+    return [
+      { id: "hud-chop", text: t("pro.chop"), style, act: () => submitStrike("chop"), disabled: !ready },
+      { id: "hud-smash", text: t("pro.smash"), style, act: () => submitStrike("smash", 70), disabled: !ready },
+      { id: "hud-parry", text: t("pro.parry"), style, act: () => submitStrike("parry"), disabled: !ready },
+      { id: "hud-lunge-l", text: t("pro.lungeL"), style, act: () => submitLunge(-1), disabled: m.state.phase !== "rally" || (me.rec ?? 0) > 0 },
+      { id: "hud-lunge-r", text: t("pro.lungeR"), style, act: () => submitLunge(1), disabled: m.state.phase !== "rally" || (me.rec ?? 0) > 0 },
+      { id: "hud-over", text: t("pro.over", { n: meter, max: Rules.METER_MAX }), style, act: () => submitStrike("over"), disabled: !full || !ready },
+      { id: "hud-spin", text: t("pro.spin", { dir: t(serveSpin === 0 ? "pro.spinNone" : serveSpin < 0 ? "pro.spinL" : "pro.spinR") }), style, act: cycleSpin, disabled: !canServe() },
+    ];
+  };
   if (L.phone) {
     // portrait: the objective above a thumb tray across the bottom
     const trayH = 52 + 20;
     const ow = L.lw - 16;
-    const rr = ui.place("hud-rail-left", { anchor: "bottom", y: trayH + 10 }, () => {
+    const rr = ui.place("hud-rail-left", { anchor: "bottom", y: trayH + 10 + (pro ? 92 : 0) }, () => {
       ui.column("hud-rail-left-col", () => railText(ow - 26), { style: "hud-rail", width: ow, spacing: 4, padding: { top: 8, bottom: 8, start: 12, end: 12 } });
     });
     rect(rr);
@@ -290,6 +311,10 @@ function hud(L: Layout): void {
       }, { style: "tray", width: f.width / L.sc, spacing: 14, justify: "center", padding: { top: 10, bottom: 10, start: 12, end: 12 } });
     });
     rect(tray);
+    if (pro) {
+      const pb = ui.place("hud-pro", { anchor: "bottom", y: trayH + 10 }, () => flow("hud-pro-flow", proBtns("btn-small"), L.lw - 16, 6, "center"));
+      rect(pb);
+    }
   } else if (L.compact && !L.short) {
     const ow = Math.min(300, L.lw * 0.6);
     const rr = ui.place("hud-rail-left", { anchor: left ? "bottom-end" : "bottom-start", x: 12, y: 76 }, () => {
@@ -312,6 +337,11 @@ function hud(L: Layout): void {
       ui.column("hud-rail-right-col", () => { for (const b of btns("btn")) button(b, bw); }, { spacing: L.short ? 8 : 12, width: bw });
     });
     rect(rb);
+  }
+  if (pro && !L.phone) {
+    const pw = Math.min(L.lw - 24, 640);
+    const pb = ui.place("hud-pro", { anchor: "bottom", y: L.compact && !L.short ? 126 : 10 }, () => flow("hud-pro-flow", proBtns("btn-small"), pw, 6, "center"));
+    rect(pb);
   }
   // the countdown
   if (app.countdown) {
@@ -398,6 +428,9 @@ const modes = (): [string, string, string, string, () => void][] => [
   ["daily", "title.daily", "chip.ranked", "dur.match", () => openScreen("daily", "btn-play-daily")],
   ["practice", "modes.practice", "chip.unranked", "dur.match", quickPlay],
   ["challenge", "modes.challenge", "chip.unranked", "dur.match", () => openScreen("challenges", null)],
+  ["cup", "modes.cup", "chip.unranked", "dur.cup", () => openScreen("cups", "cup-dawn")],
+  ["rush", "modes.rush", "chip.unranked", "dur.rush", () => { click(); openSetup(rushCtx()); }],
+  ["drill", "modes.drill", "chip.unranked", "dur.drill", () => { click(); openSetup(drillCtx()); }],
   ["hosted", "lobby.title", "chip.unranked", "dur.hosted", () => openScreen("lobby", "btn-host-local")],
 ];
 function modesScreen(w: number): void {
@@ -461,6 +494,27 @@ function learnScreen(w: number): void {
   backButton(w);
 }
 
+// ------------------------------------------------------------------ cup nights and the drill table
+function cupsScreen(w: number): void {
+  heading("h2", t("cups.title"), w, "cups-h");
+  para(t("cups.blurb"), w, "dim");
+  for (const cup of Cups.CUPS) {
+    const done = progress.cups[cup.id]?.round ?? 0;
+    const next = cupNextRound(cup.id);
+    ui.style(__l10nStyle("chapter")).label(t(cup.key) + (done >= Cups.CUP_ROUNDS ? " ✓" : ""));
+    ui.column(`cup-${cup.id}-rounds`, () => {
+      for (let r = 1; r <= Cups.CUP_ROUNDS; r++) {
+        const state = r <= done ? t("cups.cleared") : next && r === next.round ? t("cups.next") : t("cups.locked");
+        dlRow(`cup-${cup.id}-r${r}`, t(r === Cups.CUP_ROUNDS ? "cups.boss" : "cups.round", { n: r }), `${cup.names[r - 1]} · ${state}`, w);
+      }
+    }, { spacing: 4, width: w });
+    flow(`cup-${cup.id}-actions`, [
+      { id: `cup-${cup.id}`, text: next ? t("cups.play", { name: next.opponent }) : t("cups.replay"), style: "btn-primary", act: () => { click(); openSetup(cupCtx(next ?? Cups.cupRound(cup.id, 1)!)); } },
+    ], w, 10);
+  }
+  backButton(w);
+}
+
 // ------------------------------------------------------------------ setup, daily, lobby
 function setupScreen(w: number): void {
   const ctx = app.ctx;
@@ -484,6 +538,25 @@ function setupScreen(w: number): void {
     ui.style(__l10nStyle("seed")).label(t("setup.seed"));
     ui.row("seed-code", () => ui.style(__l10nStyle("code-text")).id("setup-seed").label(String(ctx.seed)), { style: "code" });
   }, { spacing: 6, align: "center" });
+  if (handlingModes.includes(ctx.mode)) {
+    const hd = unlockedHandlings().includes(settings.solo.handling) ? settings.solo.handling : "standard";
+    flow("setup-handling", [
+      { id: "btn-handling", text: t("handling.row", { name: t("handling." + hd) }), style: "btn-small", act: cycleHandling, disabled: unlockedHandlings().length < 2 },
+    ], w, 8);
+    para(unlockedHandlings().length < 2 ? t("handling.locked", { wins: Cups.HANDLING_UNLOCKS.wide ?? 3 }) : t("handling." + hd + "Body"), w, "dim-small");
+  }
+  if (ctx.mode === "practice" || ctx.mode === "rush") check("chk-pro", t("setup.pro"), !!ctx.ruleset.pro, w, () => togglePro());
+  if (ctx.mode === "drill") {
+    const d = settings.solo.drill;
+    const group = (id: string, label: string, key: "speed" | "bumpers" | "shot", opts: [string | number, string][]): void => {
+      para(label, w, "dim-small");
+      flow(id, opts.map(([v, text]) => ({ id: `${id}-${v}`, text, style: "btn-small", selected: d[key] === v, act: () => setDrill(key, v) })), w, 8, "start", "radiogroup");
+    };
+    group("drill-speed", t("drill.speed"), "speed", [["slow", t("drill.slow")], ["steady", t("drill.steady")], ["fast", t("drill.fast")]]);
+    group("drill-bumpers", t("drill.bumpers"), "bumpers", [[0, "0"], [1, "1"], [2, "2"]]);
+    group("drill-shot", t("drill.shot"), "shot", [["left", t("drill.left")], ["center", t("drill.center")], ["right", t("drill.right")]]);
+  }
+  if (ctx.ruleset.pro) para(t("setup.proBody"), w, "dim-small");
   check("chk-timing-assist", t("setup.timingAssist"), settings.accessibility.timingAssist, w, (v) => setSetting(() => { settings.accessibility.timingAssist = v; }));
   flow("setup-actions", [
     { id: "btn-start-match", text: ctx.startLabel || t("common.start"), style: "btn-big", act: () => { click(); startMatch(); } },
@@ -564,7 +637,7 @@ function resultsScreen(w: number): void {
 
 // ------------------------------------------------------------------ settings
 const PALETTES = ["none", "deuteranopia", "protanopia", "tritanopia", "high-contrast"];
-const ACTIONS = ["left", "right", "serve", "pause", "undo", "camera", "hint"];
+const ACTIONS = ["left", "right", "serve", "chop", "smash", "parry", "over", "lungeleft", "lungeright", "pause", "undo", "camera", "hint"];
 function section(key: string, title: string, w: number, build: (w: number) => void): void {
   ui.column(key, () => { ui.style(__l10nStyle("h3")).label(title); build(w); }, { spacing: 8, width: w });
 }
@@ -702,6 +775,7 @@ function helpScreen(w: number): void {
     [t("help.serve"), t("help.serveBody", { serve: key("serve") })],
     [t("help.angles"), t("help.anglesBody")],
     [t("help.obstacles"), t("help.obstaclesBody")],
+    [t("help.pro"), t("help.proBody", { chop: key("chop"), smash: key("smash"), parry: key("parry"), lungeleft: key("lungeleft"), lungeright: key("lungeright"), over: key("over") })],
     [t("help.fair"), t("help.fairBody")],
   ];
   cardGrid("help-grid", cards, w, 220, ([title, body], cw, i) => {
@@ -763,7 +837,7 @@ function resumeScreen(w: number): void {
 
 export function drawScreens(): void {
   if (!(app.stack.includes("help"))) { drawScreensImmediate(); return; }
-  const actions = ["left","right","serve","pause","undo","camera","hint","p2left","p2right","p2serve"];
+  const actions = ["left","right","serve","chop","smash","parry","over","lungeleft","lungeright","pause","undo","camera","hint","p2left","p2right","p2serve"];
   const version = JSON.stringify([(app as any).settings ?? (app as any).options ?? {}, (platform as any).options ?? {}, actions.map((action) => bindings(action))]);
   ui.retain!("help-screen", version, drawScreensImmediate);
 }
